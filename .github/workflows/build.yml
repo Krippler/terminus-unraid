@@ -6,7 +6,7 @@ on:
 permissions: {contents: read, packages: write}
 env:
   UPSTREAM: ghcr.io/usetrmnl/terminus:latest
-  IMAGE: ghcr.io/${{ github.repository_owner }}/terminus-unraid
+  IMAGE: ghcr.io/krippler/terminus-unraid
 jobs:
   build:
     runs-on: ubuntu-latest
