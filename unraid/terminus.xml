@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>terminus</Name>
+  <Repository>ghcr.io/krippler/terminus-unraid:latest</Repository>
+  <Registry>https://github.com/krippler/terminus-unraid/pkgs/container/terminus-unraid</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/usetrmnl/terminus</Support>
+  <Project>https://github.com/usetrmnl/terminus</Project>
+  <Overview>Terminus, the official TRMNL BYOS server, as a single all-in-one container (web, worker, Postgres and Valkey included). Set API_URI to the address your TRMNL device will use to reach this server.</Overview>
+  <Category>HomeAutomation: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:2300]</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/krippler/terminus-unraid/main/unraid/terminus.xml</TemplateURL>
+  <ExtraParams>--health-start-period=90s</ExtraParams>
+  <Config Name="WebUI Port" Target="2300" Default="2300" Mode="tcp" Description="Terminus web UI and device API" Type="Port" Display="always" Required="true" Mask="false">2300</Config>
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/terminus" Mode="rw" Description="Database, uploads, fonts and secret" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/terminus</Config>
+  <Config Name="API_URI" Target="API_URI" Default="http://192.168.1.2:2300" Mode="" Description="URL your TRMNL devices use to reach this server (include the port)" Type="Variable" Display="always" Required="true" Mask="false">http://192.168.1.2:2300</Config>
+  <Config Name="APP_SECRET" Target="APP_SECRET" Default="" Mode="" Description="Optional. 64+ chars. Leave blank to auto-generate and persist in appdata." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID for files in appdata" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID for files in appdata" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="022" Mode="" Description="File creation mask" Type="Variable" Display="advanced" Required="false" Mask="false">022</Config>
+</Container>

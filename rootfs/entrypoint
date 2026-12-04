@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Runs Postgres, Valkey, Terminus web (puma) and worker (sidekiq) in one container.
+# If any process dies, everything is stopped and the container exits so Unraid restarts it.
+set -o errexit -o nounset -o pipefail
+
+log() { printf '[terminus-unraid] %s\n' "$*"; }
+
+PUID="${PUID:-99}"; PGID="${PGID:-100}"; UMASK="${UMASK:-022}"
+CONFIG=/config
+PG_BIN="/usr/lib/postgresql/${PG_MAJOR}/bin"
+PG_DATA="${CONFIG}/postgres/${PG_MAJOR}"
+KV_BIN="$(command -v valkey-server || command -v redis-server)"
+KV_CLI="$(command -v valkey-cli || command -v redis-cli)"
+
+# Escape hatch: `docker exec`-style one-offs, e.g. `docker run ... bash`.
+if [[ $# -gt 0 ]]; then exec "$@"; fi
+
+# --- one unprivileged user for everything, matching Unraid's nobody:users by default
+groupmod -o -g "${PGID}" app
+usermod  -o -u "${PUID}" -g "${PGID}" app
+umask "${UMASK}"
+as_app() { setpriv --reuid=app --regid=app --init-groups "$@"; }
+
+mkdir -p "${CONFIG}"/{fonts,uploads,valkey} "${CONFIG}/postgres"
+chown "${PUID}:${PGID}" "${CONFIG}" "${CONFIG}"/{fonts,uploads,valkey,postgres}
+
+# Refuse to start on a different Postgres major than the data was created with.
+for d in "${CONFIG}"/postgres/*/; do
+  [[ -d "${d}" && "${d%/}" != "${PG_DATA}" ]] && {
+    log "ERROR: found Postgres data for a different major version in ${d}. Dump and restore it first."; exit 1; }
+done
+
+# --- persistent secret
+if [[ -z "${APP_SECRET:-}" ]]; then
+  [[ -s "${CONFIG}/app_secret" ]] || { openssl rand -hex 40 > "${CONFIG}/app_secret"; chmod 600 "${CONFIG}/app_secret"; }
+  APP_SECRET="$(cat "${CONFIG}/app_secret")"
+fi
+chown "${PUID}:${PGID}" "${CONFIG}/app_secret" 2>/dev/null || true
+
+if [[ -z "${API_URI:-}" ]]; then
+  API_URI="http://localhost:${HANAMI_PORT}"
+  log "WARNING: API_URI not set, using ${API_URI}. Devices will not reach you; set it to http://<unraid-ip>:${HANAMI_PORT}"
+fi
+
+# --- map app dirs onto /config
+for sub in fonts uploads; do
+  rm -rf "/app/public/${sub}"; ln -s "${CONFIG}/${sub}" "/app/public/${sub}"
+done
+mkdir -p "${CONFIG}/uploads/cache"
+rm -rf /usr/share/fonts/terminus; ln -s "${CONFIG}/fonts" /usr/share/fonts/terminus
+mkdir -p /app/log /app/tmp /app/public/assets
+chown -R "${PUID}:${PGID}" /app/log /app/tmp /app/public/assets "${CONFIG}/uploads" "${CONFIG}/fonts"
+
+export HOME=/home/app RACK_ENV=production HANAMI_ENV=production
+export APP_SECRET API_URI HANAMI_PORT
+export DATABASE_URL="postgres://app@127.0.0.1:5432/terminus"
+export KEYVALUE_URL="redis://127.0.0.1:6379/0"
+if jem="$(ls /usr/lib/*/libjemalloc.so.2 2>/dev/null | head -n1)" && [[ -n "${jem}" ]]; then
+  export LD_PRELOAD="${LD_PRELOAD:-${jem}}"
+fi
+
+pids=()
+shutdown() {
+  log "Stopping..."
+  trap - TERM INT
+  for p in "${pids[@]:-}"; do [[ -n "${p}" ]] && kill -TERM "${p}" 2>/dev/null || true; done
+  as_app "${KV_CLI}" -p 6379 shutdown nosave 2>/dev/null || true
+  [[ -f "${PG_DATA}/postmaster.pid" ]] && as_app "${PG_BIN}/pg_ctl" -D "${PG_DATA}" -m fast -w stop || true
+}
+trap 'shutdown; exit 0' TERM INT
+
+# --- Postgres (localhost only)
+if [[ ! -s "${PG_DATA}/PG_VERSION" ]]; then
+  log "Initialising Postgres ${PG_MAJOR} in ${PG_DATA}"
+  mkdir -p "${PG_DATA}"; chown "${PUID}:${PGID}" "${PG_DATA}"; chmod 700 "${PG_DATA}"
+  as_app "${PG_BIN}/initdb" -D "${PG_DATA}" -U app --auth=trust --encoding=UTF8 --locale=C.UTF-8 >/dev/null
+fi
+as_app "${PG_BIN}/pg_ctl" -D "${PG_DATA}" -w -t 120 \
+  -o "-c listen_addresses=127.0.0.1 -c port=5432 -c unix_socket_directories=/tmp" start
+as_app "${PG_BIN}/psql" -h 127.0.0.1 -U app -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='terminus'" | grep -q 1 \
+  || as_app "${PG_BIN}/createdb" -h 127.0.0.1 -U app terminus
+
+# --- Valkey (localhost only, persisted)
+as_app "${KV_BIN}" --bind 127.0.0.1 --port 6379 --dir "${CONFIG}/valkey" \
+  --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction &
+pids+=($!)
+for _ in $(seq 1 30); do as_app "${KV_CLI}" -p 6379 ping 2>/dev/null | grep -q PONG && break; sleep 1; done
+
+# --- App
+cd /app
+log "Compiling assets and migrating database"
+as_app bundle exec hanami assets compile
+as_app bundle exec hanami db migrate
+
+log "Starting web (port ${HANAMI_PORT}) and worker"
+as_app bundle exec puma --config ./config/puma.rb &
+pids+=($!)
+as_app bundle exec sidekiq -r ./config/sidekiq.rb &
+pids+=($!)
+
+# Exit as soon as anything dies.
+set +o errexit
+wait -n
+code=$?
+log "A process exited (code ${code}); shutting down so Unraid can restart the container."
+shutdown
+exit "${code:-1}"
