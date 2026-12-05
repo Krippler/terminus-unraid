@@ -25,6 +25,7 @@ STEPS
 
 COPY rootfs/entrypoint /usr/local/bin/entrypoint
 RUN chmod +x /usr/local/bin/entrypoint
+RUN git config --system --add safe.directory /app
 
 VOLUME /config
 EXPOSE 2300
