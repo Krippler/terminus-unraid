@@ -50,6 +50,8 @@ mkdir -p "${CONFIG}/uploads/cache"
 rm -rf /usr/share/fonts/terminus; ln -s "${CONFIG}/fonts" /usr/share/fonts/terminus
 mkdir -p /app/log /app/tmp /app/public/assets
 chown -R "${PUID}:${PGID}" /app/log /app/tmp /app/public/assets "${CONFIG}/uploads" "${CONFIG}/fonts"
+chown -R "${PUID}:${PGID}" /app/config/db
+chown "${PUID}:${PGID}" /app/public
 
 export HOME=/home/app RACK_ENV=production HANAMI_ENV=production
 export APP_SECRET API_URI HANAMI_PORT
