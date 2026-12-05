@@ -9,6 +9,7 @@
   <Support>https://github.com/usetrmnl/terminus</Support>
   <Project>https://github.com/usetrmnl/terminus</Project>
   <Overview>Terminus, the official TRMNL BYOS server, as a single all-in-one container (web, worker, Postgres and Valkey included). Set API_URI to the address your TRMNL device will use to reach this server.</Overview>
+  <Icon>https://raw.githubusercontent.com/usetrmnl/terminus/main/app/assets/images/logos/apple.png</Icon>
   <Category>HomeAutomation: Tools:</Category>
   <WebUI>http://[IP]:[PORT:2300]</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/krippler/terminus-unraid/main/unraid/terminus.xml</TemplateURL>
